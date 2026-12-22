@@ -133,14 +133,11 @@ DSH 自带的 `@deepseek-ai/dsh-host-open-in-app` 解析的是一张**构建期�
 
 ## 安全
 
-每个路由都先向组合的 `connection` 服务要一次拒绝判定（`requestRejection`），和内置控件一致：
-
-- **Host/Origin 栅栏**挡住 DNS rebinding 与跨站调用；
-- **浏览器认证**（登录 token cookie）在任何目录、图标、启动可达之前就拦下调用方。
+在 DSH 0.2.2-rc.2 及之后的版本中，路由显式声明 `auth: 'required'` 并校验 WebServer 传入的 Peer 属于本机 owner：**Host/Origin 栅栏**挡住 DNS rebinding 与跨站调用，**浏览器认证**（登录 token cookie）在进入 handler、读取目录或图标以及启动应用之前完成。旧版 DSH 仍在 handler 中调用 `connection.requestRejection` 做这层检查。
 
 在此之上，启动路由在**线缆层**再校验一次请求体：`application/json`、64 KiB 上限、`app`/`path` 必须是字符串、id 必须已解析、路径必须是**绝对路径且指向真实存在的目录**。所以不可信的调用方无法把这个路由变成「运行任意路径」。
 
-`connection` 是**必需**注入：缺了它就是一个没有栅栏的「启动本地应用」端点。（缺少时路由一律 503，而不是无栅栏放行。）
+`connection` 仍是**必需**注入：它承载旧版 DSH 的检查，缺失时路由一律 503，而不是无栅栏放行。
 
 启动的子进程拿到**抹掉凭据的环境**：`*KEY*`/`*PASSWORD*`/`*SECRET*`/`*TOKEN*`、`DSH_*`、`NODE_OPTIONS`、`NODE_PATH` 都不会传下去。
 
@@ -253,14 +250,11 @@ store.createSnapshotStore('', { persist: { name: 'dsh.open-workspace-any-app.cho
 
 ## 安全
 
-每个路由都先向组合的 `connection` 服务要一次拒绝判定（`requestRejection`），和内置控件一致：
-
-- **Host/Origin 栅栏**挡住 DNS rebinding 与跨站调用；
-- **浏览器认证**（登录 token cookie）在任何目录、图标、启动可达之前就拦下调用方。
+在 DSH 0.2.2-rc.2 及之后的版本中，路由显式声明 `auth: 'required'` 并校验 WebServer 传入的 Peer 属于本机 owner：**Host/Origin 栅栏**挡住 DNS rebinding 与跨站调用，**浏览器认证**（登录 token cookie）在进入 handler、读取目录或图标以及启动应用之前完成。旧版 DSH 仍在 handler 中调用 `connection.requestRejection` 做这层检查。
 
 在此之上，启动路由在**线缆层**再校验一次请求体：`application/json`、64 KiB 上限、`app`/`path` 必须是字符串、id 必须已解析、路径必须是**绝对路径且指向真实存在的目录**。所以不可信的调用方无法把这个路由变成「运行任意路径」。
 
-`connection` 是**必需**注入：缺了它就是一个没有栅栏的「启动本地应用」端点。（缺少时路由一律 503，而不是无栅栏放行。）
+`connection` 仍是**必需**注入：它承载旧版 DSH 的检查，缺失时路由一律 503，而不是无栅栏放行。
 
 启动的子进程拿到**抹掉凭据的环境**：`*KEY*`/`*PASSWORD*`/`*SECRET*`/`*TOKEN*`、`DSH_*`、`NODE_OPTIONS`、`NODE_PATH` 都不会传下去。
 
