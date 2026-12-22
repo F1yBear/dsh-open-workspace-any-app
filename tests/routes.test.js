@@ -29,6 +29,7 @@ import {
  */
 function mount(config, options = {}) {
   const routes = new Map();
+  const registrations = [];
   const ctx = {
     effect: (factory) => {
       const dispose = factory();
@@ -38,6 +39,7 @@ function mount(config, options = {}) {
     },
     webServer: {
       register: (route) => {
+        registrations.push(route);
         routes.set(`${route.kind}:${route.path}`, route.handler);
         return () => {
           routes.delete(`${route.kind}:${route.path}`);
@@ -50,7 +52,7 @@ function mount(config, options = {}) {
       : { subprocess: options.subprocess }),
   };
   apply(ctx, config);
-  return { routes };
+  return { routes, registrations };
 }
 
 /** A config with one resolvable and one unresolvable app. */
@@ -84,16 +86,20 @@ const allowAll = { requestRejection: () => undefined };
 /** A fence that rejects with 403. */
 const denyAll = { requestRejection: () => 403 };
 
+/** The authenticated local-owner Peer supplied by current WebServer admission. */
+const ownerPeer = { principal: { kind: 'owner' } };
+
 /**
  * Start a throwaway server that dispatches one path to one handler.
  * @param {Function} handler - the route handler.
  * @param {string} path - the path registered.
+ * @param {object} [peer] - the authenticated Peer passed by the current host.
  * @returns {Promise<{url: string, close: Function}>} the server handle.
  */
-async function serve(handler, path) {
+async function serve(handler, path, peer) {
   const server = createServer((req, res) => {
     if (new URL(req.url, 'http://x').pathname === path) {
-      handler(req, res);
+      handler(req, res, peer);
       return;
     }
     res.writeHead(404);
@@ -112,7 +118,7 @@ async function serve(handler, path) {
 }
 
 test('every route is registered at this plugin\'s own paths', () => {
-  const { routes } = mount(config(), { connection: allowAll });
+  const { routes, registrations } = mount(config(), { connection: allowAll });
   assert.deepEqual(
     [...routes.keys()].sort(),
     [
@@ -126,6 +132,9 @@ test('every route is registered at this plugin\'s own paths', () => {
     ].sort(),
   );
   assert.ok(!routes.has('exact:/open-in-app/apps'), 'the built-in routes are never touched');
+  for (const route of registrations) {
+    assert.equal(route.auth, 'required', `${route.path} requires an authenticated Peer`);
+  }
 });
 
 test('the apps route reports only apps that resolved on this host', async () => {
@@ -162,6 +171,35 @@ test('the apps route honors the fence rejection', async () => {
   const server = await serve(routes.get(`exact:${APPS_PATH}`), APPS_PATH);
   try {
     assert.equal((await fetch(`${server.url}${APPS_PATH}`)).status, 403);
+  } finally {
+    await server.close();
+  }
+});
+
+test('the apps route accepts the owner Peer when Connection no longer exposes requestRejection', async () => {
+  // DSH 0.2.2-rc.2 moved source and credential checks into WebServer and
+  // removed Connection.requestRejection. Calling the absent method used to
+  // throw in the handler, which WebServer answers as HTTP 400.
+  const { routes } = mount(config(), { connection: {} });
+  const server = await serve(routes.get(`exact:${APPS_PATH}`), APPS_PATH, ownerPeer);
+  try {
+    const response = await fetch(`${server.url}${APPS_PATH}`);
+    assert.equal(response.status, 200);
+    assert.ok(Array.isArray((await response.json()).apps));
+  } finally {
+    await server.close();
+  }
+});
+
+test('the apps route rejects a non-owner Peer when Connection no longer exposes requestRejection', async () => {
+  const { routes } = mount(config(), { connection: {} });
+  const server = await serve(routes.get(`exact:${APPS_PATH}`), APPS_PATH, {
+    principal: { kind: 'other' },
+  });
+  try {
+    const response = await fetch(`${server.url}${APPS_PATH}`);
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { code: 'forbidden', message: 'owner access required' });
   } finally {
     await server.close();
   }
